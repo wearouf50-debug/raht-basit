@@ -1030,22 +1030,27 @@
     window.appState = defaultState();
     let attachedInfoMedia = { type: 'image', dataUrl: '', objectUrl: '', fileName: '', isTooLargeForStorage: false };
 
+    function buildSnapshot(stripMediaIfNeeded = false) {
+      return {
+        settings: window.appState.settings,
+        members: window.appState.members,
+        leaders: window.appState.leaders,
+        guestRequests: window.appState.guestRequests,
+        infoPosts: stripMediaIfNeeded
+          ? window.appState.infoPosts.map(p => p.mediaUrl && p.mediaUrl.startsWith('data:video/') ? { ...p, mediaUrl: '', mediaType: '' } : p)
+          : window.appState.infoPosts,
+        feedbackMsgs: window.appState.feedbackMsgs,
+        vipEvaluations: window.appState.vipEvaluations,
+        planItems: window.appState.planItems,
+        planChats: window.appState.planChats
+      };
+    }
+
     function saveStateSafe(stripMediaIfNeeded = false) {
       try {
-        const snapshot = {
-          settings: window.appState.settings,
-          members: window.appState.members,
-          leaders: window.appState.leaders,
-          guestRequests: window.appState.guestRequests,
-          infoPosts: stripMediaIfNeeded
-            ? window.appState.infoPosts.map(p => p.mediaUrl && p.mediaUrl.startsWith('data:video/') ? { ...p, mediaUrl: '', mediaType: '' } : p)
-            : window.appState.infoPosts,
-          feedbackMsgs: window.appState.feedbackMsgs,
-          vipEvaluations: window.appState.vipEvaluations,
-          planItems: window.appState.planItems,
-          planChats: window.appState.planChats
-        };
+        const snapshot = buildSnapshot(stripMediaIfNeeded);
         localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
+        if (typeof syncSchedulePush === 'function') syncSchedulePush();
         return true;
       } catch (err) {
         if (!stripMediaIfNeeded) {
@@ -1073,6 +1078,107 @@
       } catch (err) {
         console.error('Storage load error:', err);
       }
+    }
+
+    /* ===== shared store: Firebase Realtime Database over plain fetch, no SDK =====
+       The shared snapshot lives at <db>/state.json. localStorage stays the local
+       cache and offline fallback: the network never blocks a render, and a failed
+       request is ignored. A device only ever writes up once the shared store is
+       known to hold data, or when the page is opened with ?seed=1 on an empty
+       store. That keeps a random visitor from becoming the source of truth.   */
+    const SYNC_DB_URL = 'https://raht-basit-default-rtdb.europe-west1.firebasedatabase.app';
+    const SYNC_POLL_MS = 5000;
+    const SYNC_BACKUP_KEY = STORAGE_KEY + '_backup';
+    const SYNC_SEED_MODE = new URLSearchParams(location.search).get('seed') === '1';
+    let syncLastPushed = '';
+    let syncPushTimer = null;
+    let syncApplying = false;
+    let syncSeeded = false;
+
+    function syncSchedulePush() {
+      clearTimeout(syncPushTimer);
+      syncPushTimer = setTimeout(syncPush, 350);
+    }
+
+    async function syncPush(force) {
+      if (!SYNC_DB_URL || SYNC_DB_URL.indexOf('__SYNC') === 0) return false;
+      if (!syncSeeded && !force) return false;
+      try {
+        const body = JSON.stringify(buildSnapshot(false));
+        if (body === syncLastPushed) return true;
+        const res = await fetch(SYNC_DB_URL + '/state.json', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+          body: body,
+          cache: 'no-store'
+        });
+        if (res.ok) { syncLastPushed = body; syncSeeded = true; return true; }
+        return false;
+      } catch (err) { return false; }
+    }
+
+    async function syncPull() {
+      if (!SYNC_DB_URL || SYNC_DB_URL.indexOf('__SYNC') === 0) return;
+      if (syncApplying) return;
+      try {
+        const res = await fetch(SYNC_DB_URL + '/state.json?t=' + Date.now(), { method: 'GET', cache: 'no-store' });
+        if (!res.ok) return;
+        const raw = await res.text();
+        if (!raw || raw === 'null') {
+          if (SYNC_SEED_MODE) {
+            const ok = await syncPush(true);
+            if (ok && !window.__syncSeedReported) {
+              window.__syncSeedReported = true;
+              try { showToast('تم رفع بيانات المنصة إلى السحابة ✅ كل الأجهزة هتشوفها دلوقتي', 'success'); } catch (e) {}
+            }
+          }
+          return;
+        }
+        let remote;
+        try { remote = JSON.parse(raw); } catch (e) { return; }
+        if (!remote || typeof remote !== 'object') { return; }
+        syncSeeded = true;
+        if (raw === syncLastPushed) return;
+        const localJson = JSON.stringify(buildSnapshot(false));
+        if (JSON.stringify(remote) === localJson) { syncLastPushed = raw; return; }
+        syncApplying = true;
+        try {
+          const previous = localStorage.getItem(STORAGE_KEY);
+          if (previous && previous !== JSON.stringify(remote)) localStorage.setItem(SYNC_BACKUP_KEY, previous);
+        } catch (e) {}
+        const base = defaultState();
+        window.appState = {
+          ...base,
+          ...remote,
+          settings: { ...base.settings, ...(remote.settings || {}) },
+          currentUser: window.appState.currentUser,
+          activeTab: window.appState.activeTab,
+          snowEnabled: window.appState.snowEnabled,
+          overlayOpacityIndex: window.appState.overlayOpacityIndex
+        };
+        syncLastPushed = raw;
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(remote)); } catch (e) {}
+        syncRerender();
+      } catch (err) { /* ignore */ }
+      finally { syncApplying = false; }
+    }
+
+    function syncRerender() {
+      if (!window.appState.currentUser) return;
+      const steps = [
+        () => refreshUI(),
+        () => renderInfoPosts(),
+        () => renderPlanItems(),
+        () => renderPlanChats(),
+        () => renderFeedbackMessages(),
+        () => renderVipEvaluations(),
+        () => {
+          const modal = document.getElementById('admin-modal');
+          if (modal && !modal.classList.contains('hidden') && typeof updateAdminModalUI === 'function') updateAdminModalUI();
+        }
+      ];
+      steps.forEach(fn => { try { fn(); } catch (e) {} });
+      try { lucide.createIcons(); } catch (e) {}
     }
 
     function showToast(msg, type = 'info') {
@@ -1961,6 +2067,9 @@
       fillRandomLeaderCode();
       startSnowfall();
       lucide.createIcons();
+      syncPull();
+      setInterval(syncPull, SYNC_POLL_MS);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) syncPull(); });
     });
   </script>
 </body>
