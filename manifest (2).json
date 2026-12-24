@@ -1,0 +1,17 @@
+{
+  "name": "رهط بسيط | رحلة إلى بيت لحم",
+  "short_name": "رهط بسيط",
+  "description": "منصة رهط بسيط - رحلة إلى بيت لحم",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F2537",
+  "theme_color": "#0F2537",
+  "icons": [
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
