@@ -1087,7 +1087,7 @@
        known to hold data, or when the page is opened with ?seed=1 on an empty
        store. That keeps a random visitor from becoming the source of truth.   */
     const SYNC_DB_URL = 'https://raht-basit-default-rtdb.europe-west1.firebasedatabase.app';
-    const SYNC_POLL_MS = 5000;
+    const SYNC_POLL_MS = 60000;
     const SYNC_BACKUP_KEY = STORAGE_KEY + '_backup';
     const SYNC_SEED_MODE = new URLSearchParams(location.search).get('seed') === '1';
     let syncLastPushed = '';
@@ -2068,8 +2068,16 @@
       startSnowfall();
       lucide.createIcons();
       syncPull();
-      setInterval(syncPull, SYNC_POLL_MS);
-      document.addEventListener('visibilitychange', () => { if (!document.hidden) syncPull(); });
+      let syncTimer = setInterval(syncPull, SYNC_POLL_MS);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+          clearInterval(syncTimer);
+          syncTimer = null;
+        } else {
+          syncPull();
+          if (!syncTimer) syncTimer = setInterval(syncPull, SYNC_POLL_MS);
+        }
+      });
     });
   </script>
 </body>
