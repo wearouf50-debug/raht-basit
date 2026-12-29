@@ -1087,6 +1087,7 @@
        known to hold data, or when the page is opened with ?seed=1 on an empty
        store. That keeps a random visitor from becoming the source of truth.   */
     const SYNC_DB_URL = 'https://raht-basit-default-rtdb.europe-west1.firebasedatabase.app';
+    const SYNC_PATH = '/s-86d5c81a73384c89f92a0f8c/state';
     const SYNC_POLL_MS = 60000;
     const SYNC_BACKUP_KEY = STORAGE_KEY + '_backup';
     const SYNC_SEED_MODE = new URLSearchParams(location.search).get('seed') === '1';
@@ -1106,7 +1107,7 @@
       try {
         const body = JSON.stringify(buildSnapshot(false));
         if (body === syncLastPushed) return true;
-        const res = await fetch(SYNC_DB_URL + '/state.json', {
+        const res = await fetch(SYNC_DB_URL + SYNC_PATH, {
           method: 'PUT',
           headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
           body: body,
@@ -1121,7 +1122,7 @@
       if (!SYNC_DB_URL || SYNC_DB_URL.indexOf('__SYNC') === 0) return;
       if (syncApplying) return;
       try {
-        const res = await fetch(SYNC_DB_URL + '/state.json?t=' + Date.now(), { method: 'GET', cache: 'no-store' });
+        const res = await fetch(SYNC_DB_URL + SYNC_PATH + '?t=' + Date.now(), { method: 'GET', cache: 'no-store' });
         if (!res.ok) return;
         const raw = await res.text();
         if (!raw || raw === 'null') {
